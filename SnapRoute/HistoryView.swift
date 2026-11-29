@@ -3,6 +3,9 @@ import SwiftUI
 struct HistoryView: View {
     @Environment(\.dismiss) private var dismiss
     let onSelect: (String) -> Void
+    /// Closes the view when it isn't a sheet (the side pane on the open
+    /// iPhone Duo), where `dismiss` has nothing to dismiss.
+    var onClose: (() -> Void)?
     @State private var entries: [HistoryEntry] = []
     @State private var searchText: String = ""
     @State private var selectedActions: Set<String> = []
@@ -56,7 +59,7 @@ struct HistoryView: View {
                                     .onTapGesture {
                                         if let recall = entry.recallText {
                                             onSelect(recall)
-                                            dismiss()
+                                            close()
                                         }
                                     }
                             }
@@ -71,7 +74,7 @@ struct HistoryView: View {
                         prompt: "Search history")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { close() }
                         .font(.system(size: 15, weight: .medium))
                 }
                 if !entries.isEmpty {
@@ -91,6 +94,11 @@ struct HistoryView: View {
                 entries = HistoryStore.load()
             }
         }
+    }
+
+    private func close() {
+        onClose?()
+        dismiss()
     }
 
     private var filterChips: some View {

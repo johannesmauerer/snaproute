@@ -4,69 +4,38 @@ struct ContentView: View {
     @ObservedObject var router: URLRouter
     @State private var showSettings = false
     @FocusState private var isInputFocused: Bool
+    /// Where the user last left the minimized bubble.
+    @AppStorage("emberleap.bubblePlacement") private var bubblePlacement = BubblePlacement.standard
+    /// True while the open iPhone Duo's fold splits the screen. History and
+    /// Settings then open as a pane on one half instead of a sheet across the fold.
+    @State private var isSplit = false
+
+    private enum Pane: Equatable { case history, settings }
+
+    private var activePane: Pane? {
+        if showSettings { return .settings }
+        if router.showHistory { return .history }
+        return nil
+    }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            // Layer 1: Full-screen web preview or background
-            if let url = router.previewURL {
-                WebPreview(url: url, onTitleLoaded: { title in
-                    router.pageTitle = title
-                }, onURLChanged: { newURL in
-                    // Record the page visit in history
-                    if router.previewURL != newURL {
-                        HistoryStore.add(HistoryEntry(
-                            id: UUID(),
-                            url: newURL.absoluteString,
-                            title: router.pageTitle,
-                            text: nil,
-                            action: "visit",
-                            timestamp: Date()
-                        ))
-                    }
-                    router.inputText = newURL.absoluteString
-                    router.previewURL = newURL
-                    router.inputMode = .url(newURL)
-                    router.pageTitle = nil
-                }, onWebViewReady: { webView in
-                    router.webView = webView
-                })
-                .ignoresSafeArea(.keyboard)
-                .ignoresSafeArea(.container)
-            } else {
-                Color(.systemBackground)
-                    .ignoresSafeArea()
-            }
+        ZStack {
+            webLayer
 
-            // Layer 2: Floating bar or minimized bubble
-            if router.isMinimized {
-                HStack {
-                    Spacer()
-                    MinimizedBubble {
-                        router.toggleMinimize()
-                    }
-                }
-                .padding(.trailing, 20)
-                .padding(.bottom, 20)
-                .transition(.scale.combined(with: .opacity))
-            } else {
-                FloatingInputBar(
-                    router: router,
-                    showSettings: $showSettings,
-                    isInputFocused: $isInputFocused
-                )
-                .padding(.horizontal, 12)
-                .padding(.bottom, 16)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            GeometryReader { proxy in
+                floatingLayer(FloatingLayout(proxy: proxy))
+            }
+            .onGeometryChange(for: Bool.self) { FloatingLayout(proxy: $0).isSplit } action: { split in
+                isSplit = split
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: router.isMinimized)
-        .sheet(isPresented: $showSettings) {
-            SettingsView(onDismiss: { router.reloadSettings() })
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: activePane)
+        .sheet(isPresented: sheetBinding($showSettings)) {
+            settingsView
         }
-        .sheet(isPresented: $router.showHistory) {
-            HistoryView { text in
-                router.recallToInput(text)
-            }
+        .sheet(isPresented: sheetBinding($router.showHistory)) {
+            historyView
         }
         .onOpenURL { url in
             router.handleURL(url)
@@ -75,9 +44,139 @@ struct ContentView: View {
             isInputFocused = true
         }
         .onAppear {
+            #if DEBUG
+            applyDebugLaunch()
+            #endif
             if router.previewURL == nil {
                 isInputFocused = true
             }
         }
     }
+
+    // MARK: - Layers
+
+    @ViewBuilder
+    private var webLayer: some View {
+        if let url = router.previewURL {
+            WebPreview(url: url, onTitleLoaded: { title in
+                router.pageTitle = title
+            }, onURLChanged: { newURL in
+                // Record the page visit in history
+                if router.previewURL != newURL {
+                    HistoryStore.add(HistoryEntry(
+                        id: UUID(),
+                        url: newURL.absoluteString,
+                        title: router.pageTitle,
+                        text: nil,
+                        action: "visit",
+                        timestamp: Date()
+                    ))
+                }
+                router.inputText = newURL.absoluteString
+                router.previewURL = newURL
+                router.inputMode = .url(newURL)
+                router.pageTitle = nil
+            }, onWebViewReady: { webView in
+                router.webView = webView
+            })
+            .ignoresSafeArea(.keyboard)
+            .ignoresSafeArea(.container)
+        } else {
+            Color(.systemBackground)
+                .ignoresSafeArea()
+        }
+    }
+
+    /// The panel, the bubble, and (open Duo) the side pane. Everything sits on
+    /// the bubble's side: on the open Duo that is a whole half, so nothing
+    /// crosses the fold, and the user picks the half by dragging the bubble.
+    @ViewBuilder
+    private func floatingLayer(_ layout: FloatingLayout) -> some View {
+        let span = layout.panelSpan(for: bubblePlacement.side)
+        let paneCoversPanel = layout.isSplit && activePane != nil
+
+        ZStack(alignment: .topLeading) {
+            if router.isMinimized {
+                DraggableBubble(layout: layout, placement: $bubblePlacement) {
+                    router.toggleMinimize()
+                }
+                .transition(.scale.combined(with: .opacity))
+            } else if !paneCoversPanel {
+                FloatingInputBar(
+                    router: router,
+                    showSettings: $showSettings,
+                    isInputFocused: $isInputFocused,
+                    panelWidth: span.length
+                )
+                .frame(width: span.length)
+                .padding(.leading, span.lowerBound)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if layout.isSplit, let pane = activePane {
+                paneView(pane)
+                    .background(Color(.systemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .shadow(color: .black.opacity(0.15), radius: 20, y: 4)
+                    .frame(width: span.length)
+                    .padding(.leading, span.lowerBound)
+                    .padding(.vertical, FloatingLayout.panelMargin)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .frame(width: layout.size.width, height: layout.size.height)
+    }
+
+    // MARK: - History and Settings
+
+    @ViewBuilder
+    private func paneView(_ pane: Pane) -> some View {
+        switch pane {
+        case .history: historyView
+        case .settings: settingsView
+        }
+    }
+
+    private var settingsView: some View {
+        SettingsView(onDismiss: {
+            router.reloadSettings()
+            showSettings = false
+        })
+    }
+
+    private var historyView: some View {
+        HistoryView(onSelect: { text in
+            router.recallToInput(text)
+        }, onClose: {
+            router.showHistory = false
+        })
+    }
+
+    /// Presents `flag` as a sheet only while the screen isn't split. When the
+    /// Duo opens with a sheet up, the sheet goes away but `flag` stays set, so
+    /// the same view reappears as the side pane (and the reverse on closing).
+    private func sheetBinding(_ flag: Binding<Bool>) -> Binding<Bool> {
+        Binding(
+            get: { flag.wrappedValue && !isSplit },
+            set: { presented in
+                if !presented && !isSplit { flag.wrappedValue = false }
+            }
+        )
+    }
+
+    #if DEBUG
+    private func applyDebugLaunch() {
+        if DebugLaunch.resetsBubble { bubblePlacement = .standard }
+        if let url = DebugLaunch.openURL { router.handleURL(url) }
+        if DebugLaunch.startsMinimized { router.isMinimized = true }
+        switch DebugLaunch.showsOnLaunch {
+        case "history": router.showHistory = true
+        case "settings": showSettings = true
+        default: break
+        }
+    }
+    #endif
 }

@@ -80,6 +80,22 @@ xcodebuild -scheme SnapRoute \
 
 Testing URL handling on simulator requires manually setting SnapRoute as default browser in the simulator's Settings app, or using the debug "Test with example.com" button (DEBUG builds only).
 
+Tests: `xcodebuild test -scheme SnapRoute -destination '<simulator>'` runs `SnapRouteTests` (unit, incl. `FloatingLayoutTests`) and `SnapRouteUITests` (drags the minimized bubble in the real app).
+
+Debug-only launch arguments (`SnapRoute/DebugLaunch.swift`, compiled out of Release):
+`-EmberleapOpenURL <url>`, `-EmberleapMinimized YES`, `-EmberleapSimulateFold YES`, `-EmberleapResetBubble YES`, `-EmberleapShow history|settings`.
+The stored bubble spot can be forced with `-emberleap.bubblePlacement "leading,0.4"`.
+
+## iPhone Duo / floating layout
+
+`SnapRoute/FloatingLayout.swift` places everything that floats over the page:
+- **Minimized bubble**: draggable; on release it snaps to the nearer side edge (a flick carries it across) and the spot is saved as side + height fraction (`@AppStorage("emberleap.bubblePlacement")`), so it carries over between folded and open. It never rests on a horizontal crease.
+- **Action panel**: full width on phones; on the open Duo (a vertical fold leaving two halves of at least 300 pt) it fills the half the bubble is on, clear of the fold. Wide windows without a fold (iPad, landscape) cap it at 560 pt on the bubble's side. Action columns follow the panel width (2 to 4).
+- **History / Settings**: sheets normally; on the open Duo they open as a pane on the bubble's half instead of a sheet across the fold.
+- The fold comes from `GeometryProxy.reservedRegions(kind: .division, options: .includeInactive)` (iOS 27.1).
+
+Duo simulator: the shell can't fold it. Run the open size with `xcrun devicectl device appResize start --device <udid> --preferred-size 951x669` (start it after launching the app; relaunching ends the session; stop it with SIGINT, never a hard kill), screenshot with `simctl io <udid> screenshot --display=resizable`, and add `-EmberleapSimulateFold YES` because the resize session has no real crease. idb taps don't work on Xcode 27.1; use the UI test target.
+
 ## Gotchas
 
 - `xcrun simctl openurl` always goes to Safari — can't test default browser behavior via CLI

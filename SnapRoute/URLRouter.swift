@@ -25,6 +25,8 @@ struct RouteAction: Identifiable {
     let perform: () -> Void
     var longPressLabel: String?
     var onLongPress: (() -> Void)?
+    /// Told where the button sits on screen (window coordinates).
+    var onFrameChange: ((CGRect) -> Void)?
 }
 
 @MainActor
@@ -40,6 +42,10 @@ class URLRouter: ObservableObject {
     @Published var focusInputToken: Int = 0
 
     weak var webView: WKWebView?
+    /// Where the Share button sits, so the share popover points at it on
+    /// regular width (iPad, the open iPhone Duo) instead of at the middle of
+    /// the screen, which on the open Duo is the fold.
+    var shareSourceRect: CGRect?
 
     private var cancellables = Set<AnyCancellable>()
     private var cachedSettings: Settings = Settings.load()
@@ -92,7 +98,7 @@ class URLRouter: ObservableObject {
                 actions.append(RouteAction(id: "obsidianTask", label: "Task", icon: "checkmark.square", perform: { self.saveTextToObsidian(asTask: true) }))
             }
             if settings.isEnabled("share") {
-                actions.append(RouteAction(id: "share", label: "Share", icon: "square.and.arrow.up", perform: { self.shareContent() }))
+                actions.append(makeShareAction())
             }
             if settings.isEnabled("copy") {
                 actions.append(RouteAction(id: "copy", label: "Copy", icon: "doc.on.doc", perform: copyContent))
@@ -117,7 +123,7 @@ class URLRouter: ObservableObject {
                 actions.append(RouteAction(id: "kurato", label: "Kurato", icon: "tray.and.arrow.down", perform: sendToKurato))
             }
             if settings.isEnabled("share") {
-                actions.append(RouteAction(id: "share", label: "Share", icon: "square.and.arrow.up", perform: { self.shareContent() }))
+                actions.append(makeShareAction())
             }
             if settings.isEnabled("copy") {
                 actions.append(RouteAction(id: "copy", label: "Copy", icon: "doc.on.doc", perform: copyContent))
@@ -125,6 +131,12 @@ class URLRouter: ObservableObject {
             actions.append(RouteAction(id: "history", label: "History", icon: "clock.arrow.circlepath", perform: { self.showHistory = true }))
             return actions
         }
+    }
+
+    private func makeShareAction() -> RouteAction {
+        var action = RouteAction(id: "share", label: "Share", icon: "square.and.arrow.up", perform: { self.shareContent() })
+        action.onFrameChange = { [weak self] frame in self?.shareSourceRect = frame }
+        return action
     }
 
     init() {
@@ -455,8 +467,9 @@ class URLRouter: ObservableObject {
             // Find the topmost presented controller
             var topVC = rootVC
             while let presented = topVC.presentedViewController { topVC = presented }
+            let fallbackRect = CGRect(x: topVC.view.bounds.midX, y: topVC.view.bounds.maxY - 100, width: 0, height: 0)
             activityVC.popoverPresentationController?.sourceView = topVC.view
-            activityVC.popoverPresentationController?.sourceRect = CGRect(x: topVC.view.bounds.midX, y: topVC.view.bounds.maxY - 100, width: 0, height: 0)
+            activityVC.popoverPresentationController?.sourceRect = shareSourceRect.map { topVC.view.convert($0, from: nil) } ?? fallbackRect
             topVC.present(activityVC, animated: true)
         }
     }

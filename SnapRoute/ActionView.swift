@@ -7,6 +7,8 @@ struct FloatingInputBar: View {
     @ObservedObject var router: URLRouter
     @Binding var showSettings: Bool
     @FocusState.Binding var isInputFocused: Bool
+    /// The panel's width from `FloatingLayout`; sets how many action columns fit.
+    let panelWidth: CGFloat
 
     var body: some View {
         VStack(spacing: 10) {
@@ -31,8 +33,14 @@ struct FloatingInputBar: View {
             // Action buttons — 2-column grid
             let actions = router.availableActions
             if !actions.isEmpty {
-                ActionGrid(actions: actions)
-                    .padding(.horizontal, 12)
+                ActionGrid(
+                    actions: actions,
+                    columnCount: ActionGrid.columnCount(
+                        gridWidth: panelWidth - 2 * ActionGrid.outerPadding,
+                        actionCount: actions.count
+                    )
+                )
+                    .padding(.horizontal, ActionGrid.outerPadding)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
@@ -76,6 +84,8 @@ struct FloatingInputBar: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 28, height: 28)
                 }
+                .accessibilityLabel("Minimize")
+                .accessibilityIdentifier("minimizeButton")
 
                 // Settings
                 Button {
@@ -86,6 +96,8 @@ struct FloatingInputBar: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 28, height: 28)
                 }
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("settingsButton")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -94,6 +106,8 @@ struct FloatingInputBar: View {
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 20))
         .shadow(color: .black.opacity(0.12), radius: 16, y: -2)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("actionPanel")
         .animation(.easeInOut(duration: 0.2), value: router.inputMode)
         .animation(.easeInOut(duration: 0.2), value: router.actionResult?.id)
     }
@@ -110,18 +124,77 @@ struct FloatingInputBar: View {
 // MARK: - Minimized Bubble
 
 struct MinimizedBubble: View {
-    let onTap: () -> Void
+    /// Raised while the finger drags it around.
+    var isLifted = false
 
     var body: some View {
-        Button(action: onTap) {
-            Image(systemName: "arrow.triangle.branch")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(.primary)
-                .frame(width: 52, height: 52)
-                .background(.regularMaterial)
-                .clipShape(Circle())
-                .shadow(color: .black.opacity(0.15), radius: 12, y: 2)
-        }
+        Image(systemName: "arrow.triangle.branch")
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(.primary)
+            .frame(width: FloatingLayout.bubbleDiameter, height: FloatingLayout.bubbleDiameter)
+            .background(.regularMaterial)
+            .clipShape(Circle())
+            .shadow(color: .black.opacity(isLifted ? 0.25 : 0.15), radius: isLifted ? 18 : 12, y: isLifted ? 6 : 2)
+            .scaleEffect(isLifted ? 1.12 : 1)
+            .contentShape(Circle())
+    }
+}
+
+/// The minimized bubble, which the user can drag anywhere. On release it snaps
+/// to the nearer side edge (a flick carries it across) and remembers the spot.
+/// A touch that barely moves still counts as a tap and opens the panel.
+struct DraggableBubble: View {
+    let layout: FloatingLayout
+    @Binding var placement: BubblePlacement
+    let onTap: () -> Void
+
+    /// Where the finger has the bubble right now; nil while it rests.
+    @State private var dragCenter: CGPoint?
+
+    /// Movement below this is a tap, not a drag.
+    private static let tapSlop: CGFloat = 6
+
+    var body: some View {
+        let resting = layout.bubbleCenter(for: placement)
+        MinimizedBubble(isLifted: dragCenter != nil)
+            .gesture(dragGesture(from: resting))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Show Emberleap")
+            .accessibilityHint("Opens the address bar and actions. Drag to move.")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("minimizedBubble")
+            .accessibilityAction { onTap() }
+            .accessibilityAction(named: placement.side == .leading ? "Move to right edge" : "Move to left edge") {
+                placement.side = placement.side.opposite
+            }
+            .position(dragCenter ?? resting)
+            .animation(.spring(response: 0.35, dampingFraction: 0.78), value: dragCenter == nil)
+            .sensoryFeedback(.impact(weight: .light), trigger: placement)
+    }
+
+    // Global space: the bubble moves under the finger, so a local translation
+    // would feed back on itself and jitter.
+    private func dragGesture(from resting: CGPoint) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { value in
+                let moved = hypot(value.translation.width, value.translation.height)
+                guard dragCenter != nil || moved > Self.tapSlop else { return }
+                dragCenter = layout.clampedBubbleCenter(
+                    CGPoint(x: resting.x + value.translation.width, y: resting.y + value.translation.height)
+                )
+            }
+            .onEnded { value in
+                guard let dropped = dragCenter else {
+                    onTap()
+                    return
+                }
+                let predicted = CGPoint(
+                    x: resting.x + value.predictedEndTranslation.width,
+                    y: resting.y + value.predictedEndTranslation.height
+                )
+                placement = layout.placement(forDropAt: dropped, predictedEnd: predicted)
+                dragCenter = nil
+            }
     }
 }
 
@@ -129,14 +202,27 @@ struct MinimizedBubble: View {
 
 struct ActionGrid: View {
     let actions: [RouteAction]
+    let columnCount: Int
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 8),
-        GridItem(.flexible(), spacing: 8)
-    ]
+    static let outerPadding: CGFloat = 12
+    static let spacing: CGFloat = 8
+    /// Narrowest button that still fits an icon plus "ShelfRead" (~85 pt).
+    static let minimumButtonWidth: CGFloat = 96
+
+    /// As many columns as fit (2 to 4). Wider panels get more columns so the
+    /// panel stays short: one row less on the folded Duo's short outer screen,
+    /// two rows on a half of the open Duo instead of four.
+    static func columnCount(gridWidth: CGFloat, actionCount: Int) -> Int {
+        let fitting = Int((gridWidth + spacing) / (minimumButtonWidth + spacing))
+        return min(max(fitting, 2), 4, max(actionCount, 2))
+    }
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: columnCount)
+    }
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
+        LazyVGrid(columns: columns, spacing: Self.spacing) {
             ForEach(actions) { action in
                 ActionGridButton(action: action)
             }
@@ -161,6 +247,12 @@ struct ActionGridButton: View {
         .background(Color(.systemBackground).opacity(isPressed ? 0.5 : 0.8))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .foregroundStyle(.primary)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            action.onFrameChange?(frame)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("action-\(action.id)")
         .onTapGesture { action.perform() }
         .onLongPressGesture(minimumDuration: 0.4, pressing: { pressing in
             withAnimation(.easeInOut(duration: 0.1)) { isPressed = pressing }

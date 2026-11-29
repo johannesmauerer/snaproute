@@ -52,6 +52,10 @@ targets:
     dependencies:
       - target: SnapRouteShare
       - target: SnapRouteAction
+    scheme:
+      testTargets:
+        - SnapRouteTests
+        - SnapRouteUITests
 
   SnapRouteShare:
     type: app-extension
@@ -97,6 +101,23 @@ targets:
         BUNDLE_LOADER: $(TEST_HOST)
         DEVELOPMENT_TEAM: BU7LKZ75A7
         PRODUCT_BUNDLE_IDENTIFIER: com.rawplusdry.snaproute.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+  # Drives the real app: the bubble drag, which the shell can't do on the
+  # iPhone Duo simulator (idb taps are ignored on Xcode 27.1).
+  SnapRouteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - SnapRouteUITests
+    dependencies:
+      - target: SnapRoute
+    settings:
+      base:
+        SWIFT_VERSION: "5.9"
+        TEST_TARGET_NAME: SnapRoute
+        DEVELOPMENT_TEAM: BU7LKZ75A7
+        PRODUCT_BUNDLE_IDENTIFIER: com.rawplusdry.snaproute.uitests
         GENERATE_INFOPLIST_FILE: YES
 
   SnapRouteAction:
