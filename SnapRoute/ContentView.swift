@@ -10,9 +10,10 @@ struct ContentView: View {
     /// Settings then open as a pane on one half instead of a sheet across the fold.
     @State private var isSplit = false
 
-    private enum Pane: Equatable { case history, settings }
+    private enum Pane: Equatable { case history, settings, popup }
 
     private var activePane: Pane? {
+        if router.popup != nil { return .popup }
         if showSettings { return .settings }
         if router.showHistory { return .history }
         return nil
@@ -36,6 +37,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: sheetBinding($router.showHistory)) {
             historyView
+        }
+        .sheet(isPresented: sheetBinding(popupIsOpen)) {
+            popupView
         }
         .onOpenURL { url in
             router.handleURL(url)
@@ -78,6 +82,10 @@ struct ContentView: View {
                 router.pageTitle = nil
             }, onWebViewReady: { webView in
                 router.webView = webView
+            }, onPopupOpened: { popup in
+                router.showPopup(popup)
+            }, onPopupClosed: { popup in
+                router.closePopup(popup)
             })
             .ignoresSafeArea(.keyboard)
             .ignoresSafeArea(.container)
@@ -137,7 +145,22 @@ struct ContentView: View {
         switch pane {
         case .history: historyView
         case .settings: settingsView
+        case .popup: popupView
         }
+    }
+
+    @ViewBuilder
+    private var popupView: some View {
+        if let popup = router.popup {
+            WebPopupView(popup: popup) { router.closePopup() }
+        }
+    }
+
+    private var popupIsOpen: Binding<Bool> {
+        Binding(
+            get: { router.popup != nil },
+            set: { open in if !open { router.closePopup() } }
+        )
     }
 
     private var settingsView: some View {
@@ -170,7 +193,18 @@ struct ContentView: View {
     #if DEBUG
     private func applyDebugLaunch() {
         if DebugLaunch.resetsBubble { bubblePlacement = .standard }
-        if let url = DebugLaunch.openURL { router.handleURL(url) }
+        if let url = DebugLaunch.openURL {
+            if url.scheme == "data" {
+                // UI-test fixture pages; links never arrive with this scheme.
+                // The address field must be filled too, or input detection
+                // sees it empty a moment later and clears the preview.
+                router.inputText = url.absoluteString
+                router.previewURL = url
+                router.inputMode = .url(url)
+            } else {
+                router.handleURL(url)
+            }
+        }
         if DebugLaunch.startsMinimized { router.isMinimized = true }
         switch DebugLaunch.showsOnLaunch {
         case "history": router.showHistory = true

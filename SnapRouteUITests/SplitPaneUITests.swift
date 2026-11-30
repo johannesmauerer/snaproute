@@ -37,4 +37,25 @@ final class SplitPaneUITests: XCTestCase {
         XCTAssertGreaterThan(panel.frame.minX, screen.midX, "panel should come back on the bubble's half")
         XCTAssertLessThanOrEqual(panel.frame.maxX, screen.maxX)
     }
+
+    func testPagePopupOpensOnOneHalf() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-EmberleapOpenURL", WebLinksUITests.fixturePage,
+            "-EmberleapSimulateFold", "YES",
+            "-EmberleapResetBubble", "YES",
+        ]
+        app.launch()
+
+        let screen = app.windows.firstMatch.frame
+        try XCTSkipIf(screen.width < 700, "window too narrow to split (\(screen.width) pt)")
+
+        let open = app.webViews.buttons["Open popup"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15))
+        open.tap()
+
+        let popupText = app.webViews.staticTexts["Popup page"]
+        XCTAssertTrue(popupText.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(popupText.frame.minX, screen.midX, "popup should sit on the bubble's half, not across the fold")
+    }
 }

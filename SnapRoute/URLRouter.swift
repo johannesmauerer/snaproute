@@ -42,6 +42,8 @@ class URLRouter: ObservableObject {
     @Published var focusInputToken: Int = 0
 
     weak var webView: WKWebView?
+    /// A window the page opened (sign-in popups); shown until it closes.
+    @Published var popup: WebPopup?
     /// Where the Share button sits, so the share popover points at it on
     /// regular width (iPad, the open iPhone Duo) instead of at the middle of
     /// the screen, which on the open Duo is the fold.
@@ -235,6 +237,20 @@ class URLRouter: ObservableObject {
         case .text: searchGoogle()
         case .url: break
         }
+    }
+
+    // MARK: - Popups
+
+    func showPopup(_ webView: WKWebView) {
+        popup = WebPopup(webView: webView)
+    }
+
+    /// Closes the popup; with a web view, only if that is the one showing
+    /// (a page may close a window that was already dismissed).
+    func closePopup(_ webView: WKWebView? = nil) {
+        guard let current = popup else { return }
+        if let webView, current.webView !== webView { return }
+        popup = nil
     }
 
     // MARK: - Minimize / Expand

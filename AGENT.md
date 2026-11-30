@@ -86,6 +86,15 @@ Debug-only launch arguments (`SnapRoute/DebugLaunch.swift`, compiled out of Rele
 `-EmberleapOpenURL <url>`, `-EmberleapMinimized YES`, `-EmberleapSimulateFold YES`, `-EmberleapResetBubble YES`, `-EmberleapShow history|settings`.
 The stored bubble spot can be forced with `-emberleap.bubblePlacement "leading,0.4"`.
 
+## Links, popups, page dialogs
+
+`SnapRoute/WebPreview.swift`. WKWebView drops anything it isn't given a delegate for, which used to make links "do nothing":
+- `target="_blank"` link taps load in place (no tabs). Script `window.open` (Firebase `signInWithPopup`, e.g. The Verge's "Sign in with Google") gets a real popup web view built from WebKit's own configuration, so the opener relationship works; it shows as a sheet (a pane on the open Duo) and closes on `window.close()` or Done.
+- Non-web schemes (mailto, tel, app links) go to iOS: on a tap directly, on a top-frame redirect after asking, never from an embedded frame (ads).
+- `alert`/`confirm`/`prompt` show real dialogs (without them confirm() returned false).
+- Rules live in `LinkPolicy` (unit-tested); `WebLinksUITests` drives a local `data:` fixture page.
+- Google sign-in in this web view was checked against The Verge's real flow: Google accepts it (no `disallowed_useragent`), so the user agent is left alone.
+
 ## iPhone Duo / floating layout
 
 `SnapRoute/FloatingLayout.swift` places everything that floats over the page:
