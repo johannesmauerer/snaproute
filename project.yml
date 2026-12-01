@@ -24,6 +24,13 @@ targets:
           - CFBundleURLName: com.rawplusdry.snaproute
             CFBundleURLSchemes:
               - snaproute
+          # Required to be offered as the default browser. iOS ignores these
+          # until Apple grants the com.apple.developer.web-browser entitlement.
+          - CFBundleURLName: com.rawplusdry.snaproute.web
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - http
+              - https
         LSApplicationQueriesSchemes:
           - obsidian
           - snaproute

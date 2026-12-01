@@ -272,7 +272,27 @@ class URLRouter: ObservableObject {
     func openInSafari() {
         guard let url = previewURL else { return }
         recordHistory(action: "safari")
-        UIApplication.shared.open(url)
+        guard let safari = Self.safariURL(for: url) else {
+            UIApplication.shared.open(url)
+            return
+        }
+        UIApplication.shared.open(safari) { opened in
+            if !opened { UIApplication.shared.open(url) }
+        }
+    }
+
+    /// A plain web link goes to the default browser, which can be Emberleap
+    /// itself, so "Open in Safari" would just come back here. The
+    /// x-safari-http(s) schemes always mean Safari (iOS 17+, undocumented,
+    /// hence the fallback to the plain link above).
+    nonisolated static func safariURL(for url: URL) -> URL? {
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.scheme = "x-safari-" + scheme
+        return components.url
     }
 
     func searchGoogle() {

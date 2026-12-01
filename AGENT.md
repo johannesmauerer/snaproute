@@ -23,16 +23,20 @@ snaproute/
     ├── URLRouter.swift      # URL handling, action logic (Safari, ShelfRead, Obsidian)
     ├── Settings.swift       # UserDefaults-backed settings model
     ├── SettingsView.swift   # settings form
-    └── Info.plist           # default browser entitlements + Obsidian URL scheme query
+    └── Info.plist           # generated from project.yml: snaproute + http/https URL schemes, Obsidian query
 ```
 
 ## Default Browser Registration
 
-The app registers as a browser via `Info.plist`:
-- `CFBundleDocumentTypes` with `LSItemContentTypes: [public.url, public.html]`
-- `LSHandlerRank: Default`
+iOS only lists an app under Settings > Apps > Default Browser App once Apple grants the managed `com.apple.developer.web-browser` entitlement ([requirements](https://developer.apple.com/documentation/xcode/preparing-your-app-to-be-the-default-browser)). Requested through the form at https://developer.apple.com/contact/request/default-browser-entitlement/ , which only the team's Account Holder can open. Status and the submitted answers: vault `Products/Emberleap/Default Browser Entitlement.md`.
 
-User must manually set SnapRoute as default browser in iOS Settings > Apps > Default Browser App.
+What the app already does for it:
+- `Info.plist` claims `http` and `https` in `CFBundleURLTypes` (iOS ignores them until the entitlement exists). `DefaultBrowserTests` guards this.
+- On launch the URL field is focused; incoming web links load directly (`URLRouter.handleURL`).
+- WKWebView only (no UIWebView), no Universal Links claims, no restricted privacy keys (photo library read, location always, HomeKit, Health, Bluetooth always).
+- "Open in Safari" uses `x-safari-https://` (undocumented, iOS 17+), since a plain web link would come straight back to Emberleap once it's the default.
+
+After approval: enable the capability on the App ID in the developer portal, add `com.apple.developer.web-browser` to `SnapRoute.entitlements`, and regenerate profiles. Adding the key before then breaks signing.
 
 ## URL Handling Flow
 
