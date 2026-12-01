@@ -16,8 +16,8 @@ targets:
       path: SnapRoute/Info.plist
       properties:
         CFBundleDisplayName: Emberleap
-        CFBundleShortVersionString: "0.4.0"
-        CFBundleVersion: "54"
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "55"
         CFBundleIconName: AppIcon
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
@@ -74,8 +74,8 @@ targets:
       path: ShareExtension/Info.plist
       properties:
         CFBundleDisplayName: Emberleap
-        CFBundleShortVersionString: "0.4.0"
-        CFBundleVersion: "54"
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "55"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -137,8 +137,8 @@ targets:
       path: ActionExtension/Info.plist
       properties:
         CFBundleDisplayName: Emberleap
-        CFBundleShortVersionString: "0.4.0"
-        CFBundleVersion: "54"
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "55"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ui-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ActionViewController
