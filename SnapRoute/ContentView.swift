@@ -9,6 +9,9 @@ struct ContentView: View {
     /// True while the open iPhone Duo's fold splits the screen. History and
     /// Settings then open as a pane on one half instead of a sheet across the fold.
     @State private var isSplit = false
+    /// The edge with iPhone Duo's side bar (clock, status icons); nil elsewhere.
+    /// The floating layer reaches over it so the bubble can rest there.
+    @State private var sideBarEdge: BubblePlacement.Side?
 
     private enum Pane: Equatable { case history, settings, popup }
 
@@ -23,13 +26,20 @@ struct ContentView: View {
         ZStack {
             webLayer
 
+            // Stays inside the safe area so the proxy reports the side bar's
+            // width; the layer then reaches over the bar by itself.
             GeometryReader { proxy in
-                floatingLayer(FloatingLayout(proxy: proxy))
+                let layout = FloatingLayout(proxy: proxy, sideBarEdge: sideBarEdge)
+                floatingLayer(layout)
+                    .offset(x: layout.pageOffset)
             }
-            .onGeometryChange(for: Bool.self) { FloatingLayout(proxy: $0).isSplit } action: { split in
+            .onGeometryChange(for: Bool.self) {
+                FloatingLayout(proxy: $0, sideBarEdge: sideBarEdge).isSplit
+            } action: { split in
                 isSplit = split
             }
         }
+        .modifier(SideBarEdgeReader(edge: $sideBarEdge))
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: router.isMinimized)
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: activePane)
         .sheet(isPresented: sheetBinding($showSettings)) {
@@ -86,6 +96,8 @@ struct ContentView: View {
                 router.showPopup(popup)
             }, onPopupClosed: { popup in
                 router.closePopup(popup)
+            }, onSecurityChanged: { insecure in
+                router.pageIsInsecure = insecure
             })
             .ignoresSafeArea(.keyboard)
             .ignoresSafeArea(.container)
@@ -96,16 +108,28 @@ struct ContentView: View {
     }
 
     /// The panel, the bubble, and (open Duo) the side pane. Everything sits on
-    /// the bubble's side: on the open Duo that is a whole half, so nothing
-    /// crosses the fold, and the user picks the half by dragging the bubble.
+    /// the bubble's side: on the open Duo the pane takes that whole half and
+    /// the panel reaches a little past the fold, and the user picks the half
+    /// by dragging the bubble.
     @ViewBuilder
     private func floatingLayer(_ layout: FloatingLayout) -> some View {
         let span = layout.panelSpan(for: bubblePlacement.side)
+        let paneSpan = layout.paneSpan(for: bubblePlacement.side)
         let paneCoversPanel = layout.isSplit && activePane != nil
 
         ZStack(alignment: .topLeading) {
+            // Always in the Duo's side bar, panel open or not. Only History,
+            // Settings and page popups put it away: clearing the page under
+            // them would go unseen (and break a sign-in popup's opener).
+            if activePane == nil, let center = layout.sideBarClearButtonCenter {
+                SideBarClearButton { router.startNewEntry() }
+                    .position(center)
+                    .transition(.opacity)
+            }
+
             if router.isMinimized {
-                DraggableBubble(layout: layout, placement: $bubblePlacement) {
+                DraggableBubble(layout: layout, placement: $bubblePlacement,
+                                showsNotSecure: router.showsNotSecure) {
                     router.toggleMinimize()
                 }
                 .transition(.scale.combined(with: .opacity))
@@ -128,8 +152,8 @@ struct ContentView: View {
                     .background(Color(.systemBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 20))
                     .shadow(color: .black.opacity(0.15), radius: 20, y: 4)
-                    .frame(width: span.length)
-                    .padding(.leading, span.lowerBound)
+                    .frame(width: paneSpan.length)
+                    .padding(.leading, paneSpan.lowerBound)
                     .padding(.vertical, FloatingLayout.panelMargin)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .transition(.move(edge: .bottom).combined(with: .opacity))

@@ -28,15 +28,13 @@ snaproute/
 
 ## Default Browser Registration
 
-iOS only lists an app under Settings > Apps > Default Browser App once Apple grants the managed `com.apple.developer.web-browser` entitlement ([requirements](https://developer.apple.com/documentation/xcode/preparing-your-app-to-be-the-default-browser)). Requested through the form at https://developer.apple.com/contact/request/default-browser-entitlement/ , which only the team's Account Holder can open. Status and the submitted answers: vault `Products/Emberleap/Default Browser Entitlement.md`.
+iOS only lists an app under Settings > Apps > Default Browser App if it holds the managed `com.apple.developer.web-browser` entitlement ([requirements](https://developer.apple.com/documentation/xcode/preparing-your-app-to-be-the-default-browser)). Apple granted it for `com.rawplusdry.snaproute` (email seen 2026-12-02), and the capability is switched on for the App ID in the developer portal. The entitlement comes from `entitlements.properties` in `project.yml` (xcodegen writes `SnapRoute.entitlements`); first shipped in 1.1.1 (56). The App Store Connect API key can't switch a managed capability on: if it is ever turned off, signing fails with "Provisioning profile ... doesn't include the Default Web Browser capability" until someone signed in to the portal turns it back on. History: vault `Products/Emberleap/Default Browser Entitlement.md`.
 
-What the app already does for it:
-- `Info.plist` claims `http` and `https` in `CFBundleURLTypes` (iOS ignores them until the entitlement exists). `DefaultBrowserTests` guards this.
+What Apple requires, and where the app does it:
+- `Info.plist` claims `http` and `https` in `CFBundleURLTypes`. `DefaultBrowserTests` guards this.
 - On launch the URL field is focused; incoming web links load directly (`URLRouter.handleURL`).
 - WKWebView only (no UIWebView), no Universal Links claims, no restricted privacy keys (photo library read, location always, HomeKit, Health, Bluetooth always).
 - "Open in Safari" uses `x-safari-https://` (undocumented, iOS 17+), since a plain web link would come straight back to Emberleap once it's the default.
-
-After approval: enable the capability on the App ID in the developer portal, add `com.apple.developer.web-browser` to `SnapRoute.entitlements`, and regenerate profiles. Adding the key before then breaks signing.
 
 ## URL Handling Flow
 
@@ -96,6 +94,11 @@ The stored bubble spot can be forced with `-emberleap.bubblePlacement "leading,0
 - `target="_blank"` link taps load in place (no tabs). Script `window.open` (Firebase `signInWithPopup`, e.g. The Verge's "Sign in with Google") gets a real popup web view built from WebKit's own configuration, so the opener relationship works; it shows as a sheet (a pane on the open Duo) and closes on `window.close()` or Done.
 - Non-web schemes (mailto, tel, app links) go to iOS: on a tap directly, on a top-frame redirect after asking, never from an embedded frame (ads).
 - `alert`/`confirm`/`prompt` show real dialogs (without them confirm() returned false).
+- Plain `http://` pages need `NSAllowsArbitraryLoadsInWebContent` (project.yml `info.properties`). Without it App Transport Security cancels them (NSURLErrorDomain -1022), so http links, including many email click-tracking links, did nothing. Only web views are exempt; the app's own requests (ShelfRead, Kurato) stay https-only.
+- A page that fails to load shows an error page under the failing address ("Couldn't open …", the reason, Try again) via `loadSimulatedRequest`, so Back returns to the page the link was on. Cancelled navigations (-999) and ones the app took over (WebKit 102, 204) stay silent. Rules in `LoadFailure`.
+- When iOS ends the web content process (memory pressure, often while in the background) the page is reloaded; otherwise it sits frozen or blank and ignores taps.
+- A plain `http://` page gets an orange open padlock in place of the globe in the panel and a small orange "Not secure" line above the address (above, not beside, so the address keeps its width on narrow panels), and an orange dot on the minimized bubble (VoiceOver value "Page not secure"). Judged when the main frame commits (`PageSecurity`, `router.pageIsInsecure`), so an http tracking link that forwards to https never shows it.
+- Debug builds log every navigation: `xcrun simctl spawn <udid> log stream --predicate 'subsystem == "com.rawplusdry.snaproute" AND category == "web"'`.
 - Rules live in `LinkPolicy` (unit-tested); `WebLinksUITests` drives a local `data:` fixture page.
 - Google sign-in in this web view was checked against The Verge's real flow: Google accepts it (no `disallowed_useragent`), so the user agent is left alone.
 
@@ -103,8 +106,11 @@ The stored bubble spot can be forced with `-emberleap.bubblePlacement "leading,0
 
 `SnapRoute/FloatingLayout.swift` places everything that floats over the page:
 - **Minimized bubble**: draggable; on release it snaps to the nearer side edge (a flick carries it across) and the spot is saved as side + height fraction (`@AppStorage("emberleap.bubblePlacement")`), so it carries over between folded and open. It never rests on a horizontal crease.
-- **Action panel**: full width on phones; on the open Duo (a vertical fold leaving two halves of at least 300 pt) it fills the half the bubble is on, clear of the fold. Wide windows without a fold (iPad, landscape) cap it at 560 pt on the bubble's side. Action columns follow the panel width (2 to 4).
-- **History / Settings**: sheets normally; on the open Duo they open as a pane on the bubble's half instead of a sheet across the fold.
+- **Duo side bar**: both Duo screens keep the clock and status icons in a ~84 pt vertical bar on one side edge (a horizontal safe-area inset; `@Environment(\.toolbarVerticalEdge)` names the edge, iOS 27.1). The floating layer's GeometryReader stays inside the safe area (a view that extends under the bar reports its inset as 0) and `FloatingLayout(proxy:sideBarEdge:)` adds the bar's width back, placed with `pageOffset`; a bubble resting on that side sits centred in the bar, below `sideBarStatusClearance` (260 pt, see the status icons note below) and above the X, so it covers none of the page. On the other side it floats over the page as before. Too narrow a bar, or too little height (keyboard up), falls back to over the page. The panel and panes never extend into the bar.
+- **Side bar X**: a 44 pt X is always at the bottom of the Duo's side bar (20 pt up, so just above the keyboard when that is showing); the bubble's place in the bar is above it, 12 pt clear. One tap clears the entry and opens the panel with the cursor in the empty field (`URLRouter.startNewEntry`, placed by `FloatingLayout.sideBarClearButtonCenter`). Only History, Settings and page popups hide it, and a bar with less than 324 pt of height (it would reach the status icons). Devices without a side bar have no X: it would cover the page. Why the bottom: build 59 placed it relative to the bubble, and with the keyboard up on a real Duo it landed under the Wi-Fi ring.
+- **Status icons are taller on a real Duo than on the simulator**: a Live Activity pill and a Focus icon above the clock push the cluster from ~150 pt down to ~250 pt, and nothing reports it (`reservedRegions(kind: .occlusion)` is empty). `sideBarStatusClearance` is therefore 260. The simulator shows neither, and with a hardware keyboard attached no software keyboard either, so check keyboard-up layouts on a headless-booted simulator and assume the tall cluster.
+- **Action panel**: full width on phones; on the open Duo (a vertical fold leaving two halves of at least 300 pt) it takes the half the bubble is on plus a fifth of the other half past the fold (`foldOverreach`), so the address has room and four action columns fit. Wide windows without a fold (iPad, landscape) cap it at 560 pt on the bubble's side. Action columns follow the panel width (2 to 4).
+- **History / Settings / page popups**: sheets normally; on the open Duo they open as a pane on the bubble's whole half (`paneSpan`), clear of the fold, instead of a sheet across it.
 - The fold comes from `GeometryProxy.reservedRegions(kind: .division, options: .includeInactive)` (iOS 27.1).
 
 Duo simulator: the shell can't fold it. Run the open size with `xcrun devicectl device appResize start --device <udid> --preferred-size 951x669` (start it after launching the app; relaunching ends the session; stop it with SIGINT, never a hard kill), screenshot with `simctl io <udid> screenshot --display=resizable`, and add `-EmberleapSimulateFold YES` because the resize session has no real crease. idb taps don't work on Xcode 27.1; use the UI test target.

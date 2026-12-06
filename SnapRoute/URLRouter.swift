@@ -41,6 +41,11 @@ class URLRouter: ObservableObject {
     /// Bumped to ask ContentView to refocus the input field (cursor goes to end).
     @Published var focusInputToken: Int = 0
 
+    /// True while the page on screen came over plain http, where anything
+    /// typed into it travels unencrypted. Set when a page commits, so a
+    /// tracking link that forwards to https never shows the warning.
+    @Published var pageIsInsecure = false
+
     weak var webView: WKWebView?
     /// A window the page opened (sign-in popups); shown until it closes.
     @Published var popup: WebPopup?
@@ -135,6 +140,12 @@ class URLRouter: ObservableObject {
         }
     }
 
+    /// The panel's "Not secure" label and the dot on the minimized bubble.
+    var showsNotSecure: Bool {
+        guard case .url = inputMode, previewURL != nil else { return false }
+        return pageIsInsecure
+    }
+
     private func makeShareAction() -> RouteAction {
         var action = RouteAction(id: "share", label: "Share", icon: "square.and.arrow.up", perform: { self.shareContent() })
         action.onFrameChange = { [weak self] frame in self?.shareSourceRect = frame }
@@ -160,6 +171,7 @@ class URLRouter: ObservableObject {
             inputMode = .empty
             previewURL = nil
             pageTitle = nil
+            pageIsInsecure = false
             // Don't clear actionResult — let toast self-dismiss
             return
         }
@@ -259,6 +271,15 @@ class URLRouter: ObservableObject {
         isMinimized.toggle()
     }
 
+    /// The X in iPhone Duo's side bar: drops the current page or text and
+    /// opens the panel (if it isn't already) with the cursor in the empty
+    /// field, one tap instead of bubble, clear, tap the field.
+    func startNewEntry() {
+        clearInput()
+        isMinimized = false
+        focusInputToken &+= 1
+    }
+
     // MARK: - Actions
 
     func clearInput() {
@@ -266,6 +287,7 @@ class URLRouter: ObservableObject {
         inputMode = .empty
         previewURL = nil
         pageTitle = nil
+        pageIsInsecure = false
         // Note: actionResult intentionally preserved — toast self-dismisses after 2.5s
     }
 

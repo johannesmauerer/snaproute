@@ -10,6 +10,8 @@ final class WebLinksUITests: XCTestCase {
     <html><head><meta name="viewport" content="width=device-width"></head>
     <body style="font: 22px -apple-system; padding: 24px">
     <p><a href="https://example.com/" target="_blank">New tab link</a></p>
+    <p><a href="http://example.com/">Plain http link</a></p>
+    <p><a href="https://emberleap-test.invalid/">Broken link</a></p>
     <p><button onclick="openPopup()">Open popup</button></p>
     <p><button onclick="document.getElementById('answer').textContent = confirm('Proceed?') ? 'Confirmed' : 'Declined'">Ask first</button></p>
     <p id="answer">No answer</p>
@@ -58,6 +60,51 @@ final class WebLinksUITests: XCTestCase {
         if result != .completed { attachScreenshot(named: "new-tab-link") }
         XCTAssertEqual(result, .completed, "target=_blank link should load in the same view")
         XCTAssertFalse(app.descendants(matching: .any)["webPopup"].exists)
+    }
+
+    /// Needs the network. App Transport Security used to cancel every
+    /// http:// page, so these links did nothing.
+    func testPlainHTTPLinkOpens() {
+        let app = launchFixture()
+        let link = app.webViews.links["Plain http link"]
+        link.tap()
+        let navigatedAway = NSPredicate(format: "exists == false")
+        let result = XCTWaiter.wait(for: [expectation(for: navigatedAway, evaluatedWith: link)], timeout: 20)
+        let errorPage = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Couldn'")).firstMatch
+        if result != .completed || errorPage.exists { attachScreenshot(named: "http-link") }
+        XCTAssertEqual(result, .completed, "the http:// page should replace the fixture")
+        XCTAssertFalse(errorPage.exists, "the http:// page should load, not fail")
+    }
+
+    /// Needs the network. Landing on an http:// page marks the bubble and
+    /// shows "Not secure" in the panel; the fixture page itself is unmarked.
+    func testPlainHTTPPageIsMarkedNotSecure() {
+        let app = launchFixture()
+        let bubble = app.descendants(matching: .any)["minimizedBubble"]
+        XCTAssertTrue(bubble.waitForExistence(timeout: 5))
+        XCTAssertEqual(bubble.value as? String ?? "", "", "the fixture page is not http")
+
+        let link = app.webViews.links["Plain http link"]
+        link.tap()
+        let marked = NSPredicate { _, _ in (bubble.value as? String) == "Page not secure" }
+        let result = XCTWaiter.wait(for: [expectation(for: marked, evaluatedWith: nil)], timeout: 20)
+        if result != .completed { attachScreenshot(named: "http-not-secure") }
+        XCTAssertEqual(result, .completed, "the bubble should flag the http page")
+
+        bubble.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["notSecureLabel"].waitForExistence(timeout: 5))
+        attachScreenshot(named: "not-secure-label")
+    }
+
+    /// A page that can't load says so instead of leaving the old page up.
+    func testBrokenLinkShowsWhy() {
+        let app = launchFixture()
+        app.webViews.links["Broken link"].tap()
+        let message = app.webViews.staticTexts["Couldn't open emberleap-test.invalid"]
+        let shown = message.waitForExistence(timeout: 20)
+        if !shown { attachScreenshot(named: "broken-link") }
+        XCTAssertTrue(shown, "an error page should replace the silent failure")
+        XCTAssertTrue(app.webViews.links["Try again"].exists)
     }
 
     func testScriptPopupOpensAndClosesItself() {

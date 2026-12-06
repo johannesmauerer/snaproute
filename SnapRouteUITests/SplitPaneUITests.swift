@@ -34,7 +34,10 @@ final class SplitPaneUITests: XCTestCase {
 
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
         XCTAssertFalse(historyBar.exists)
-        XCTAssertGreaterThan(panel.frame.minX, screen.midX, "panel should come back on the bubble's half")
+        // Back on the bubble's half, reaching only a little past the fold.
+        XCTAssertGreaterThan(panel.frame.midX, screen.midX, "panel should come back on the bubble's half")
+        XCTAssertLessThan(panel.frame.minX, screen.midX, "panel should reach a little past the fold")
+        XCTAssertGreaterThan(panel.frame.minX, screen.width * 0.35, "panel should not reach far into the other half")
         XCTAssertLessThanOrEqual(panel.frame.maxX, screen.maxX)
     }
 

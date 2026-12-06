@@ -1,5 +1,19 @@
 import SwiftUI
 import WebKit
+import os
+
+/// What the web view did with each navigation. Debug builds only, so page
+/// addresses never reach the device log of a release build.
+enum WebLog {
+    #if DEBUG
+    private static let logger = Logger(subsystem: "com.rawplusdry.snaproute", category: "web")
+    static func note(_ message: String) {
+        logger.notice("\(message, privacy: .public)")
+    }
+    #else
+    static func note(_ message: @autoclosure () -> String) {}
+    #endif
+}
 
 // MARK: - Link policy
 
@@ -38,6 +52,70 @@ enum LinkPolicy {
     static func external(isLinkTap: Bool, isMainFrame: Bool) -> ExternalAction {
         if isLinkTap { return .open }
         return isMainFrame ? .ask : .ignore
+    }
+}
+
+// MARK: - Load failures
+
+/// A page that fails to load used to leave the previous page on screen with
+/// no sign anything happened, so the link looked dead. Like Safari, show
+/// what went wrong in place of the page.
+enum LoadFailure {
+    /// Failures that aren't the user's problem: a navigation replaced by
+    /// another one, or one the app stopped on purpose (it opened another app
+    /// or took over the response).
+    static func showsErrorPage(for error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled { return false }
+        if nsError.domain == "WebKitErrorDomain", [102, 204].contains(nsError.code) { return false }
+        return true
+    }
+
+    static func failingURL(of error: Error) -> URL? {
+        let info = (error as NSError).userInfo
+        if let url = info[NSURLErrorFailingURLErrorKey] as? URL { return url }
+        return (info[NSURLErrorFailingURLStringErrorKey] as? String).flatMap(URL.init(string:))
+    }
+
+    static func page(for url: URL, error: Error) -> String {
+        let address = escape(url.absoluteString)
+        let host = escape(url.host() ?? url.absoluteString)
+        let reason = escape(error.localizedDescription)
+        return """
+        <!doctype html><html><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>\(host)</title>
+        <style>
+        :root { color-scheme: light dark; }
+        body { font: 17px -apple-system, sans-serif; margin: 0; padding: 30vh 28px 0; text-align: center; color: CanvasText; }
+        h1 { font-size: 22px; margin: 0 0 12px; }
+        p { margin: 0 0 8px; color: GrayText; overflow-wrap: anywhere; }
+        a { display: inline-block; margin-top: 20px; padding: 12px 22px; border-radius: 12px;
+            background: #0a84ff; color: white; text-decoration: none; font-weight: 600; }
+        </style></head><body>
+        <h1>Couldn't open \(host)</h1>
+        <p>\(reason)</p>
+        <a id="retry" href="\(address)">Try again</a>
+        </body></html>
+        """
+    }
+
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+}
+
+// MARK: - Page security
+
+/// Plain http pages travel unencrypted: anyone on the same network can read
+/// what is typed into them or change the page. Safari labels them "Not
+/// Secure"; Emberleap does the same once it lands on one.
+enum PageSecurity {
+    static func isInsecure(_ url: URL?) -> Bool {
+        url?.scheme?.lowercased() == "http"
     }
 }
 
@@ -94,6 +172,8 @@ struct WebPreview: UIViewRepresentable {
     var onWebViewReady: ((WKWebView) -> Void)?
     var onPopupOpened: ((WKWebView) -> Void)?
     var onPopupClosed: ((WKWebView) -> Void)?
+    /// Whether the page that just committed is plain http.
+    var onSecurityChanged: ((Bool) -> Void)?
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -111,12 +191,14 @@ struct WebPreview: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         if context.coordinator.requestedURL != url {
+            WebLog.note("updateUIView reload \(url.absoluteString) was \(context.coordinator.requestedURL?.absoluteString ?? "-")")
             context.coordinator.requestedURL = url
             webView.load(URLRequest(url: url))
         }
         context.coordinator.onURLChanged = onURLChanged
         context.coordinator.onPopupOpened = onPopupOpened
         context.coordinator.onPopupClosed = onPopupClosed
+        context.coordinator.onSecurityChanged = onSecurityChanged
     }
 
     func makeCoordinator() -> Coordinator {
@@ -129,6 +211,7 @@ struct WebPreview: UIViewRepresentable {
         var onURLChanged: ((URL) -> Void)?
         var onPopupOpened: ((WKWebView) -> Void)?
         var onPopupClosed: ((WKWebView) -> Void)?
+        var onSecurityChanged: ((Bool) -> Void)?
         var requestedURL: URL?
         /// The page itself; any other web view reaching this coordinator is a popup.
         weak var mainWebView: WKWebView?
@@ -143,6 +226,7 @@ struct WebPreview: UIViewRepresentable {
         // MARK: Navigation
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            WebLog.note("decide \(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame.description ?? "nil") \(navigationAction.request.url?.absoluteString ?? "-")")
             guard let url = navigationAction.request.url, LinkPolicy.isExternal(url) else { return .allow }
             let action = LinkPolicy.external(
                 isLinkTap: navigationAction.navigationType == .linkActivated,
@@ -161,7 +245,32 @@ struct WebPreview: UIViewRepresentable {
             return .cancel
         }
 
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            WebLog.note("start \(webView.url?.absoluteString ?? "-")")
+        }
+
+        // Commit, not start: redirects are over by now, so an http tracking
+        // link that forwards to https is judged by the page it lands on.
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            WebLog.note("commit \(webView.url?.absoluteString ?? "-")")
+            guard !isPopup(webView) else { return }
+            onSecurityChanged?(PageSecurity.isInsecure(webView.url))
+        }
+
+        /// iOS ends the process that runs the page when memory runs low, often
+        /// while Emberleap waits in the background. The web view then shows a
+        /// frozen or blank page that ignores taps until it loads again.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            WebLog.note("web content process terminated")
+            if webView.url != nil {
+                webView.reload()
+            } else if !isPopup(webView), let requestedURL {
+                webView.load(URLRequest(url: requestedURL))
+            }
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            WebLog.note("finish \(webView.url?.absoluteString ?? "-") requested=\(requestedURL?.absoluteString ?? "-")")
             guard !isPopup(webView) else { return }
             if let title = webView.title, !title.isEmpty {
                 DispatchQueue.main.async {
@@ -177,13 +286,25 @@ struct WebPreview: UIViewRepresentable {
             }
         }
 
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {}
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {}
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            let nsError = error as NSError
+            WebLog.note("fail \(nsError.domain) \(nsError.code) \(nsError.localizedDescription)")
+        }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            let nsError = error as NSError
+            WebLog.note("fail provisional \(nsError.domain) \(nsError.code) \(nsError.localizedDescription)")
+            guard LoadFailure.showsErrorPage(for: error),
+                  let url = LoadFailure.failingURL(of: error) ?? webView.url else { return }
+            // Loaded under the failing address, so Back returns to the page the
+            // link was on and "Try again" and the Safari action use the address.
+            webView.loadSimulatedRequest(URLRequest(url: url), responseHTML: LoadFailure.page(for: url, error: error))
+        }
 
         // MARK: New windows
 
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            WebLog.note("new window \(navigationAction.navigationType.rawValue) \(navigationAction.request.url?.absoluteString ?? "-")")
             let disposition = LinkPolicy.newWindow(
                 isLinkTap: navigationAction.navigationType == .linkActivated,
                 fromPopup: isPopup(webView)

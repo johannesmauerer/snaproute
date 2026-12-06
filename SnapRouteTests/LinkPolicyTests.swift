@@ -37,4 +37,34 @@ final class LinkPolicyTests: XCTestCase {
         XCTAssertEqual(LinkPolicy.external(isLinkTap: false, isMainFrame: true), .ask)
         XCTAssertEqual(LinkPolicy.external(isLinkTap: false, isMainFrame: false), .ignore, "ads in frames can't launch apps")
     }
+
+    // MARK: Load failures
+
+    func testRealFailuresShowAnErrorPage() {
+        for code in [NSURLErrorCannotFindHost, NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut,
+                     NSURLErrorServerCertificateUntrusted, NSURLErrorAppTransportSecurityRequiresSecureConnection] {
+            XCTAssertTrue(LoadFailure.showsErrorPage(for: NSError(domain: NSURLErrorDomain, code: code)), "\(code)")
+        }
+    }
+
+    func testReplacedOrHandledNavigationsShowNothing() {
+        XCTAssertFalse(LoadFailure.showsErrorPage(for: NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)),
+                       "the user tapped another link before this one loaded")
+        XCTAssertFalse(LoadFailure.showsErrorPage(for: NSError(domain: "WebKitErrorDomain", code: 102)),
+                       "the app opened another app or took the response over")
+    }
+
+    func testErrorPageNamesTheSiteAndRetriesTheSameAddress() {
+        let url = URL(string: "https://example.com/a?b=1&c=<2>")!
+        let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotFindHost, userInfo: [
+            NSLocalizedDescriptionKey: "A server with the specified hostname could not be found.",
+            NSURLErrorFailingURLErrorKey: url,
+        ])
+        XCTAssertEqual(LoadFailure.failingURL(of: error), url)
+        let page = LoadFailure.page(for: url, error: error)
+        XCTAssertTrue(page.contains("Couldn't open example.com"))
+        XCTAssertTrue(page.contains("could not be found"))
+        XCTAssertTrue(page.contains("href=\"\(url.absoluteString.replacingOccurrences(of: "&", with: "&amp;"))\""))
+        XCTAssertFalse(page.contains("<2>"), "page text is escaped")
+    }
 }
