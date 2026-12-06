@@ -16,16 +16,16 @@ targets:
       path: SnapRoute/Info.plist
       properties:
         CFBundleDisplayName: Emberleap
-        CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "55"
+        CFBundleShortVersionString: "1.1.1"
+        CFBundleVersion: "60"
         CFBundleIconName: AppIcon
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
           - CFBundleURLName: com.rawplusdry.snaproute
             CFBundleURLSchemes:
               - snaproute
-          # Required to be offered as the default browser. iOS ignores these
-          # until Apple grants the com.apple.developer.web-browser entitlement.
+          # Required to be offered as the default browser (together with the
+          # com.apple.developer.web-browser entitlement below).
           - CFBundleURLName: com.rawplusdry.snaproute.web
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes:
@@ -34,6 +34,11 @@ targets:
         LSApplicationQueriesSchemes:
           - obsidian
           - snaproute
+        # A browser has to open plain http:// pages. Without this, App
+        # Transport Security cancels them and the link tap does nothing.
+        # Only web views are exempt; the app's own requests stay https.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true
         LSSupportsOpeningDocumentsInPlace: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
@@ -47,6 +52,10 @@ targets:
           - UIInterfaceOrientationLandscapeRight
     entitlements:
       path: SnapRoute/SnapRoute.entitlements
+      properties:
+        # Managed capability Apple granted for com.rawplusdry.snaproute: lets
+        # iOS offer Emberleap under Settings > Apps > Default Browser App.
+        com.apple.developer.web-browser: true
     settings:
       base:
         SWIFT_VERSION: "5.9"
@@ -74,8 +83,8 @@ targets:
       path: ShareExtension/Info.plist
       properties:
         CFBundleDisplayName: Emberleap
-        CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "55"
+        CFBundleShortVersionString: "1.1.1"
+        CFBundleVersion: "60"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -137,8 +146,8 @@ targets:
       path: ActionExtension/Info.plist
       properties:
         CFBundleDisplayName: Emberleap
-        CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "55"
+        CFBundleShortVersionString: "1.1.1"
+        CFBundleVersion: "60"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ui-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ActionViewController

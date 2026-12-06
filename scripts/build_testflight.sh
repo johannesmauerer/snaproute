@@ -17,8 +17,6 @@ security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 echo "==> Regenerating Xcode project..."
 xcodegen generate
 
-echo "==> Skipping default browser registration (pending approval)..."
-
 echo "==> Archiving with xcodebuild..."
 xcodebuild -project SnapRoute.xcodeproj \
   -scheme SnapRoute \
