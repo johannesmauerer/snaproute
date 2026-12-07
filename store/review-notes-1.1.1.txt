@@ -1,0 +1,7 @@
+No account or sign-in is needed to use the app.
+
+This version adds the default browser entitlement (com.apple.developer.web-browser), which Apple granted for this App ID. To try it: Settings > Apps > Default Browser App > Emberleap, then tap a link in Mail, Notes or Messages. The link opens in Emberleap with its action buttons (Safari, Note, Task, Share, Copy, History).
+
+Browsing: the app opens with the address field focused. Type an address (for example example.com) or a search and press Go on the keyboard. Links, back and forward swipes, sign-in pop-ups and page dialogs work as in any browser. "Safari" hands the current page to Safari.
+
+The Obsidian actions (Note, Task) are optional and write to a folder the user picks in Settings; they need no account. ShelfRead and Kurato actions are off unless the user enters their own server address in Settings.

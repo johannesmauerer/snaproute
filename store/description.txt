@@ -1,0 +1,13 @@
+Emberleap is the fastest way to do something with a link. Paste a URL or type text, and instantly access your favorite actions: save to Obsidian, open in Safari, search, share, copy, and more.
+
+Key features:
+
+- A full browser you can set as your default, so every link you tap arrives with your actions ready
+- One-tap actions: save notes and tasks to Obsidian, search Google, share, copy links
+- Direct Obsidian vault integration — write to daily notes or save individual files
+- Customizable action bar — enable only the actions you use
+- Share and Action extensions for use from any app
+- Full browsing history with search
+- Clean, minimal interface designed for speed
+
+Emberleap is built for people who collect links and ideas throughout the day. Whether you're saving articles to read later, capturing quick notes, or routing URLs to your favorite tools, Emberleap gets out of your way and lets you move fast.

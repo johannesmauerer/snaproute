@@ -1,0 +1,4 @@
+• Emberleap can be your default browser. Choose it under Settings > Apps > Default Browser App, and every link you tap opens with your actions ready.
+• A page that can't load now says why and offers Try again, instead of doing nothing. Plain http links open too, marked "Not secure".
+• The address bar leaves what you type alone. Type an address or a search, press Go, and it opens.
+• iPhone Duo: the Emberleap button rests in the side bar next to the clock, off the page, with an X below it that clears the page and opens the address bar for the next link.
