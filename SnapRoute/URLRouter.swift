@@ -16,6 +16,31 @@ enum InputMode: Equatable {
         default: return false
         }
     }
+
+    /// What the address field's text is: nothing, a web address, or plain
+    /// text (a search, a note). Only reads the text; opening a page is Go's
+    /// job, never typing's.
+    static func classify(_ text: String) -> InputMode {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .empty }
+
+        // Explicit http/https URL
+        if let url = URL(string: trimmed),
+           let scheme = url.scheme?.lowercased(),
+           scheme == "http" || scheme == "https",
+           url.host != nil {
+            return .url(url)
+        }
+
+        // Domain-like: has dot, no spaces → prepend https://
+        if !trimmed.contains(" "), trimmed.contains("."),
+           let url = URL(string: "https://\(trimmed)"),
+           url.host != nil {
+            return .url(url)
+        }
+
+        return .text(trimmed)
+    }
 }
 
 struct RouteAction: Identifiable {
@@ -142,8 +167,7 @@ class URLRouter: ObservableObject {
 
     /// The panel's "Not secure" label and the dot on the minimized bubble.
     var showsNotSecure: Bool {
-        guard case .url = inputMode, previewURL != nil else { return false }
-        return pageIsInsecure
+        fieldShowsPage && pageIsInsecure
     }
 
     private func makeShareAction() -> RouteAction {
@@ -164,43 +188,62 @@ class URLRouter: ObservableObject {
 
     // MARK: - Input Detection
 
+    /// Typing only changes which actions are offered. It never opens a page
+    /// and never touches the page that is open: builds 57 to 60 loaded every
+    /// half-typed address and then wrote the loaded page's address back into
+    /// the field, under the cursor.
     private func detectInputMode() {
-        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        inputMode = InputMode.classify(inputText)
+    }
 
-        guard !trimmed.isEmpty else {
-            inputMode = .empty
-            previewURL = nil
+    // MARK: - The page and the field
+
+    /// The address the URL actions act on: what the field says. That is the
+    /// page on screen unless the user has typed another address and not
+    /// pressed Go yet.
+    private var actionURL: URL? {
+        if case .url(let url) = inputMode { return url }
+        return nil
+    }
+
+    /// True while the field shows the page on screen, so the page's title,
+    /// its HTML and its "Not secure" state belong to the address in the field.
+    var fieldShowsPage: Bool {
+        actionURL != nil && actionURL == previewURL
+    }
+
+    private var actionPageTitle: String? { fieldShowsPage ? pageTitle : nil }
+    private var actionWebView: WKWebView? { fieldShowsPage ? webView : nil }
+
+    /// Opens `url` as the page on screen.
+    private func open(_ url: URL) {
+        inputText = url.absoluteString
+        inputMode = .url(url)
+        if previewURL != url {
+            previewURL = url
             pageTitle = nil
             pageIsInsecure = false
-            // Don't clear actionResult — let toast self-dismiss
-            return
         }
+        actionResult = nil
+    }
 
-        // Explicit http/https URL
-        if let url = URL(string: trimmed),
-           let scheme = url.scheme?.lowercased(),
-           (scheme == "http" || scheme == "https"),
-           url.host != nil {
-            inputMode = .url(url)
-            previewURL = url
-            pageTitle = nil
-            actionResult = nil
-            return
+    /// The web view moved to another address (a link tap, a redirect). The
+    /// field follows, unless the user is typing in it.
+    func pageDidNavigate(to newURL: URL, isEditing: Bool) {
+        if previewURL != newURL {
+            HistoryStore.add(HistoryEntry(
+                id: UUID(),
+                url: newURL.absoluteString,
+                title: pageTitle,
+                text: nil,
+                action: "visit",
+                timestamp: Date()
+            ))
         }
-
-        // Domain-like: has dot, no spaces → prepend https://
-        if !trimmed.contains(" "), trimmed.contains("."),
-           let url = URL(string: "https://\(trimmed)"),
-           url.host != nil {
-            inputMode = .url(url)
-            previewURL = url
-            pageTitle = nil
-            actionResult = nil
-            return
-        }
-
-        // Plain text
-        inputMode = .text(trimmed)
+        previewURL = newURL
+        guard !isEditing else { return }
+        inputText = newURL.absoluteString
+        inputMode = .url(newURL)
     }
 
     // MARK: - Deep Link Handling
@@ -232,22 +275,42 @@ class URLRouter: ObservableObject {
         isMinimized = false
     }
 
-    /// Pre-fill the input field from a history entry without performing the action.
-    /// Mode (url vs text) is recomputed from the text by the debounced sink.
+    /// Pre-fill the input field from a history entry without performing its
+    /// action. An address opens its page; text just waits in the field.
     func recallToInput(_ text: String) {
         actionResult = nil
         isMinimized = false
         inputText = text
+        detectInputMode()
+        if case .url(let url) = inputMode { open(url) }
         focusInputToken &+= 1
     }
 
     // MARK: - Submit (Return key)
 
+    /// The keyboard's Go key on the wrapping address field. iOS 27 doesn't
+    /// call `onSubmit` for a field that can wrap; the key types a line break
+    /// instead. Returns the text without it when `new` is `old` plus exactly
+    /// one line break, which is what the key produces. Pasted text with line
+    /// breaks in it (a note) differs by more than that and is left alone.
+    nonisolated static func textBeforeGoKey(old: String, new: String) -> String? {
+        guard new.count == old.count + 1 else { return nil }
+        for index in new.indices where new[index] == "\n" {
+            var candidate = new
+            candidate.remove(at: index)
+            if candidate == old { return old }
+        }
+        return nil
+    }
+
+    /// Go: opens a typed address, searches for anything else.
     func handleSubmit() {
+        // The debounce may not have seen the last keystrokes yet.
+        detectInputMode()
         switch inputMode {
         case .empty: break
         case .text: searchGoogle()
-        case .url: break
+        case .url(let url): open(url)
         }
     }
 
@@ -292,7 +355,7 @@ class URLRouter: ObservableObject {
     }
 
     func openInSafari() {
-        guard let url = previewURL else { return }
+        guard let url = actionURL else { return }
         recordHistory(action: "safari")
         guard let safari = Self.safariURL(for: url) else {
             UIApplication.shared.open(url)
@@ -331,7 +394,7 @@ class URLRouter: ObservableObject {
     }
 
     func sendToShelfRead() {
-        guard let url = previewURL else { return }
+        guard let url = actionURL else { return }
 
         let settings = cachedSettings
         let ingestURL = settings.shelfReadIngestURL
@@ -346,7 +409,7 @@ class URLRouter: ObservableObject {
         }
 
         // Extract HTML directly from the WebView (real browser-rendered content)
-        if let webView = self.webView {
+        if let webView = actionWebView {
             webView.evaluateJavaScript("document.documentElement.outerHTML") { [weak self] result, error in
                 if let html = result as? String, html.count >= 100 {
                     self?.postToShelfRead(baseComponents: baseComponents, url: url, html: html)
@@ -398,11 +461,11 @@ class URLRouter: ObservableObject {
     }
 
     func saveToObsidian(asTask: Bool = false) {
-        guard let url = previewURL else { return }
+        guard let url = actionURL else { return }
         let actionType = asTask ? "obsidianTask" : "obsidian"
         recordHistory(action: actionType)
         let settings = cachedSettings
-        let title = pageTitle ?? Self.titleFromURL(url)
+        let title = actionPageTitle ?? Self.titleFromURL(url)
         let time = Self.timeFormatter.string(from: Date())
 
         // Try direct file access first
@@ -535,7 +598,7 @@ class URLRouter: ObservableObject {
     // MARK: - Kurato
 
     func sendToKurato() {
-        guard let url = previewURL else { return }
+        guard let url = actionURL else { return }
 
         let settings = cachedSettings
         let ingestURL = settings.kuratoIngestURL
@@ -551,13 +614,14 @@ class URLRouter: ObservableObject {
         }
 
         // Extract HTML from WebView, then POST
-        if let webView = self.webView {
+        let title = actionPageTitle
+        if let webView = actionWebView {
             webView.evaluateJavaScript("document.documentElement.outerHTML") { [weak self] result, error in
                 let html = result as? String
-                self?.postToKurato(ingestURL: ingestURL, apiKey: apiKey, url: url, title: self?.pageTitle, html: html)
+                self?.postToKurato(ingestURL: ingestURL, apiKey: apiKey, url: url, title: title, html: html)
             }
         } else {
-            postToKurato(ingestURL: ingestURL, apiKey: apiKey, url: url, title: pageTitle, html: nil)
+            postToKurato(ingestURL: ingestURL, apiKey: apiKey, url: url, title: title, html: nil)
         }
     }
 
@@ -598,7 +662,7 @@ class URLRouter: ObservableObject {
                     }
                     self?.recordHistory(action: "kurato")
                     self?.showToast(toastMsg, isError: false)
-                    self?.logToObsidianHistory(action: "kurato", title: self?.pageTitle ?? Self.titleFromURL(url), url: url.absoluteString)
+                    self?.logToObsidianHistory(action: "kurato", title: title ?? Self.titleFromURL(url), url: url.absoluteString)
                 } else if httpResponse.statusCode == 401 {
                     self?.showToast("Invalid API key", isError: true)
                 } else {
@@ -696,8 +760,8 @@ class URLRouter: ObservableObject {
     private func recordHistory(action: String) {
         let entry = HistoryEntry(
             id: UUID(),
-            url: previewURL?.absoluteString,
-            title: pageTitle,
+            url: actionURL?.absoluteString,
+            title: actionPageTitle,
             text: inputMode == .text(inputText.trimmingCharacters(in: .whitespacesAndNewlines)) ? inputText.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
             action: action,
             timestamp: Date()

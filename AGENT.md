@@ -88,6 +88,16 @@ Debug-only launch arguments (`SnapRoute/DebugLaunch.swift`, compiled out of Rele
 `-EmberleapOpenURL <url>`, `-EmberleapMinimized YES`, `-EmberleapSimulateFold YES`, `-EmberleapResetBubble YES`, `-EmberleapShow history|settings`.
 The stored bubble spot can be forced with `-emberleap.bubblePlacement "leading,0.4"`.
 
+## Address field (omnibar)
+
+One field for addresses, searches and notes, and it behaves like any browser's:
+- **Typing changes only the text.** It never opens a page and nothing ever rewrites the field while the cursor is in it. Builds 57 to 60 opened every half-typed address (`example.co` on the way to `example.com`) and then wrote the opened page's address back into the field, so `https://` and a trailing `/` appeared under the cursor. Do not bring a "live preview while typing" back.
+- **Go opens it**: an address loads (`example.com` becomes `https://example.com`), anything else is searched. The keyboard goes away and the panel stays up with the page's actions. iOS 27 does not call `onSubmit` on a wrapping `TextField(axis: .vertical)`; the Go key types a line break instead, which `URLRouter.textBeforeGoKey` recognises (exactly one line break added) and turns into Go. Pasted text with line breaks is left alone.
+- **The field follows the page** (link taps, redirects) only while nobody is typing in it (`URLRouter.pageDidNavigate(to:isEditing:)`).
+- **Actions act on what the field says** (`actionURL`), so a pasted address can go to Safari, ShelfRead or a note without opening it first. The page's title and HTML are used only while the field shows that page (`fieldShowsPage`).
+- Emptying the field by hand keeps the page; the two X buttons (in the field, in the Duo side bar) put the page away.
+- Rules are unit-tested in `OmnibarTests`; `OmnibarUITests` types into the real app. The Android app follows the same rules (`Omnibar.kt`, `URLRouter.kt`).
+
 ## Links, popups, page dialogs
 
 `SnapRoute/WebPreview.swift`. WKWebView drops anything it isn't given a delegate for, which used to make links "do nothing":

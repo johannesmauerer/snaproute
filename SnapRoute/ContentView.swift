@@ -75,21 +75,8 @@ struct ContentView: View {
             WebPreview(url: url, onTitleLoaded: { title in
                 router.pageTitle = title
             }, onURLChanged: { newURL in
-                // Record the page visit in history
-                if router.previewURL != newURL {
-                    HistoryStore.add(HistoryEntry(
-                        id: UUID(),
-                        url: newURL.absoluteString,
-                        title: router.pageTitle,
-                        text: nil,
-                        action: "visit",
-                        timestamp: Date()
-                    ))
-                }
-                router.inputText = newURL.absoluteString
-                router.previewURL = newURL
-                router.inputMode = .url(newURL)
-                router.pageTitle = nil
+                // The field follows the page only while nobody is typing in it.
+                router.pageDidNavigate(to: newURL, isEditing: isInputFocused)
             }, onWebViewReady: { webView in
                 router.webView = webView
             }, onPopupOpened: { popup in
@@ -220,8 +207,6 @@ struct ContentView: View {
         if let url = DebugLaunch.openURL {
             if url.scheme == "data" {
                 // UI-test fixture pages; links never arrive with this scheme.
-                // The address field must be filled too, or input detection
-                // sees it empty a moment later and clears the preview.
                 router.inputText = url.absoluteString
                 router.previewURL = url
                 router.inputMode = .url(url)

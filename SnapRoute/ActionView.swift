@@ -67,8 +67,13 @@ struct FloatingInputBar: View {
                         .submitLabel(.search)
                         .focused($isInputFocused)
                         .accessibilityIdentifier("addressField")
-                        .onSubmit {
-                            router.handleSubmit()
+                        .onSubmit(submit)
+                        // The Go key on a wrapping field types a line break
+                        // instead of calling onSubmit (iOS 27).
+                        .onChange(of: router.inputText) { old, new in
+                            guard let typed = URLRouter.textBeforeGoKey(old: old, new: new) else { return }
+                            router.inputText = typed
+                            submit()
                         }
                 }
 
@@ -120,6 +125,12 @@ struct FloatingInputBar: View {
         .animation(.easeInOut(duration: 0.2), value: router.inputMode)
         .animation(.easeInOut(duration: 0.2), value: router.actionResult?.id)
         .animation(.easeInOut(duration: 0.2), value: router.showsNotSecure)
+    }
+
+    /// Go: keyboard away, so the opened page's address can settle in the field.
+    private func submit() {
+        isInputFocused = false
+        router.handleSubmit()
     }
 
     private var inputIcon: String {
