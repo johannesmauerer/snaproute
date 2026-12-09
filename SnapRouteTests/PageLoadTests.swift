@@ -58,16 +58,37 @@ final class PageLoadTests: XCTestCase {
         XCTAssertEqual(router.pageLoad, .idle)
     }
 
-    func testBandClimbsOnceThenRests() {
-        XCTAssertEqual(LoadingMark.bandProgress(at: 0), 0)
-        XCTAssertEqual(LoadingMark.bandProgress(at: 0.36), 0.5, accuracy: 0.001, "halfway up at half the climb")
-        XCTAssertEqual(LoadingMark.bandProgress(at: 0.72), 1, accuracy: 0.001)
-        XCTAssertEqual(LoadingMark.bandProgress(at: 0.9), 1, "out of sight while the mark rests")
-        var last = -1.0
-        for step in 0...100 {
-            let progress = LoadingMark.bandProgress(at: Double(step) / 100)
-            XCTAssertGreaterThanOrEqual(progress, last, "the band must never move back down")
-            last = progress
+    func testLightClimbsFromTheLeavesToTheFlame() {
+        // Each layer is brightest at its own moment, deep leaves first.
+        for layer in MarkLayer.allCases {
+            XCTAssertEqual(LoadingMark.glow(of: layer, at: layer.peak), 1, accuracy: 0.0001)
+        }
+        let peaks = MarkLayer.allCases.map(\.peak)
+        XCTAssertEqual(peaks, peaks.sorted(), "the light must climb, leaves before flame")
+        XCTAssertEqual(MarkLayer.allCases.first, .deepLeaves)
+        XCTAssertEqual(MarkLayer.allCases.last, .flame)
+    }
+
+    func testTheMarkRestsAfterEachLeap() {
+        for step in 77...100 {
+            let cycle = Double(step) / 100
+            for layer in MarkLayer.allCases {
+                XCTAssertEqual(LoadingMark.glow(of: layer, at: cycle), 0, "\(layer) still lit at \(cycle)")
+            }
+        }
+    }
+
+    func testGlowStaysInRangeAndIsSmooth() {
+        for layer in MarkLayer.allCases {
+            var last = LoadingMark.glow(of: layer, at: 0)
+            for step in 1...1000 {
+                let glow = LoadingMark.glow(of: layer, at: Double(step) / 1000)
+                XCTAssertTrue((0...1).contains(glow))
+                XCTAssertLessThan(abs(glow - last), 0.02, "\(layer) jumps at \(step)")
+                last = glow
+            }
+            // No jump where the cycle starts over.
+            XCTAssertEqual(LoadingMark.glow(of: layer, at: 0), LoadingMark.glow(of: layer, at: 1), accuracy: 0.0001)
         }
     }
 }

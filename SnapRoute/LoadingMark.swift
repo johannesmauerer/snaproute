@@ -1,16 +1,45 @@
 import SwiftUI
 
-/// The Emberleap mark in gray, with a band of light climbing it from the
-/// leaves to the tip of the flame: the ember leaping. One colour only (the
-/// text colour, so black on a light screen and white on a dark one); the
-/// mark's paper-cut layers survive as lighter and darker shades in the image.
+/// The three flat layers of the mark, in the order the light reaches them.
+enum MarkLayer: CaseIterable {
+    case deepLeaves, paleLeaves, flame
+
+    var imageName: String {
+        switch self {
+        case .deepLeaves: "LoadingLeavesDark"
+        case .paleLeaves: "LoadingLeavesLight"
+        case .flame: "LoadingFlame"
+        }
+    }
+
+    /// When in the cycle (0 to 1) this layer is brightest. The first rise
+    /// starts exactly at 0 and the flame is dark again by 0.76, so the cycle
+    /// wraps around with no jump.
+    var peak: Double {
+        switch self {
+        case .deepLeaves: 0.22
+        case .paleLeaves: 0.38
+        case .flame: 0.54
+        }
+    }
+}
+
+/// The Emberleap mark in gray, lighting up layer by layer: the deep leaves,
+/// the pale leaves, then the flame, which lifts a little as it brightens: the
+/// ember leaping. Then the mark rests. One colour only (the text colour, so
+/// black on a light screen and white on a dark one), in three flat layers cut
+/// from the paper-cut icon, each its own gray. No gradients and no shading on
+/// purpose: the icon's shading turned gray, and a band of light sweeping over
+/// it, both read as brushed metal, the look the paper-cut icon replaced.
 struct LoadingMark: View {
     static let size: CGFloat = 96
 
-    /// One climb and the pause after it.
-    private static let period: TimeInterval = 1.9
-    /// The share of the period the band spends climbing; the rest it rests.
-    private static let climb: Double = 0.72
+    /// One leap and the rest after it.
+    static let period: TimeInterval = 2.4
+    /// How far either side of its peak a layer is lit, as a share of the cycle.
+    static let glowWidth: Double = 0.22
+    /// How far the flame rises at its brightest, as a share of the mark's height.
+    static let flameLift: CGFloat = 0.035
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -23,14 +52,17 @@ struct LoadingMark: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
             let seconds = timeline.date.timeIntervalSinceReferenceDate
-            let progress = Self.bandProgress(at: seconds.truncatingRemainder(dividingBy: Self.period) / Self.period)
+            let cycle = seconds.truncatingRemainder(dividingBy: Self.period) / Self.period
             ZStack {
-                mark.opacity(restingOpacity)
-                if reduceMotion {
-                    // No movement: the whole mark, evenly lit.
-                    mark.opacity(litOpacity * 0.5)
-                } else {
-                    mark.opacity(litOpacity).mask { band(progress) }
+                ForEach(MarkLayer.allCases, id: \.self) { layer in
+                    // Reduce Motion: every layer evenly half lit, nothing moves.
+                    let glow = reduceMotion ? 0.5 : Self.glow(of: layer, at: cycle)
+                    Image(layer.imageName)
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(.primary)
+                        .opacity(tone(of: layer) * (restingOpacity + (litOpacity - restingOpacity) * glow))
+                        .offset(y: layer == .flame ? -Self.flameLift * Self.size * glow : 0)
                 }
             }
         }
@@ -40,40 +72,27 @@ struct LoadingMark: View {
         .accessibilityIdentifier("loadingMark")
     }
 
-    private var mark: some View {
-        Image("LoadingMark")
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(.primary)
-    }
-
-    /// Where the band is, 0 below the mark and 1 above it, for a point in the
-    /// cycle (0 to 1). It eases in and out of the climb, then waits out of
-    /// sight so the mark rests between leaps.
-    static func bandProgress(at cycle: Double) -> Double {
-        let t = min(max(cycle / climb, 0), 1)
-        return t * t * (3 - 2 * t)
-    }
-
-    /// A soft-edged band of light, a little over half the mark tall.
-    private func band(_ progress: Double) -> some View {
-        GeometryReader { proxy in
-            let height = proxy.size.height
-            let bandHeight = height * 0.62
-            // From just below the mark to just above it.
-            let center = height + bandHeight / 2 - progress * (height + bandHeight)
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .white, location: 0.45),
-                    .init(color: .white, location: 0.55),
-                    .init(color: .clear, location: 1),
-                ],
-                startPoint: .top, endPoint: .bottom
-            )
-            .frame(width: proxy.size.width, height: bandHeight)
-            .position(x: proxy.size.width / 2, y: center)
+    /// Each layer's own gray. On a light screen the flame is the palest part,
+    /// as in the icon; on a dark screen it is the brightest, so it still reads
+    /// as the glowing part rather than a hole.
+    private func tone(of layer: MarkLayer) -> Double {
+        switch (layer, colorScheme == .dark) {
+        case (.deepLeaves, false): 1
+        case (.paleLeaves, _): 0.72
+        case (.flame, false): 0.47
+        case (.deepLeaves, true): 0.5
+        case (.flame, true): 1
         }
+    }
+
+    /// How lit a layer is (0 resting, 1 brightest) at a point in the cycle
+    /// (0 to 1): a smooth rise and fall around the layer's peak, nothing in
+    /// the last quarter of the cycle, when the whole mark rests.
+    static func glow(of layer: MarkLayer, at cycle: Double) -> Double {
+        let distance = abs(cycle - layer.peak) / glowWidth
+        guard distance < 1 else { return 0 }
+        let t = 1 - distance
+        return t * t * (3 - 2 * t)
     }
 }
 

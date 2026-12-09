@@ -17,7 +17,7 @@ targets:
       properties:
         CFBundleDisplayName: Emberleap
         CFBundleShortVersionString: "1.1.2"
-        CFBundleVersion: "62"
+        CFBundleVersion: "63"
         CFBundleIconName: AppIcon
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
@@ -84,7 +84,7 @@ targets:
       properties:
         CFBundleDisplayName: Emberleap
         CFBundleShortVersionString: "1.1.2"
-        CFBundleVersion: "62"
+        CFBundleVersion: "63"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -147,7 +147,7 @@ targets:
       properties:
         CFBundleDisplayName: Emberleap
         CFBundleShortVersionString: "1.1.2"
-        CFBundleVersion: "62"
+        CFBundleVersion: "63"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ui-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ActionViewController
