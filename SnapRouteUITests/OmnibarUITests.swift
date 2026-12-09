@@ -102,6 +102,48 @@ final class OmnibarUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["action-safari"].exists)
     }
 
+    /// Between Go and the page there used to be a blank screen, for seconds
+    /// on a slow connection. The Emberleap mark now sits in the centre of the
+    /// screen until the page starts to show.
+    func testLoadingMarkShowsInTheCentreUntilThePageArrives() {
+        let app = launch()
+        let field = field(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        waitForFocus(field)
+        let mark = app.descendants(matching: .any)["loadingMark"]
+        XCTAssertFalse(mark.exists, "nothing is loading yet")
+
+        // An address that never answers: the load just hangs.
+        app.typeText("10.255.255.1")
+        XCTAssertFalse(mark.exists, "typing must not start a load")
+        pressGo(in: app)
+
+        XCTAssertTrue(mark.waitForExistence(timeout: 3), "no loading mark after Go")
+        let screen = app.windows.firstMatch.frame
+        XCTAssertEqual(mark.frame.midX, screen.midX, accuracy: 2, "mark at \(mark.frame) is not centred on \(screen)")
+        XCTAssertEqual(mark.frame.midY, screen.midY, accuracy: 2, "mark at \(mark.frame) is not centred on \(screen)")
+        sleep(3)
+        XCTAssertTrue(mark.exists, "the mark must stay while the page is still on its way")
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "loading-mark"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testLoadingMarkLeavesWhenThePageShows() {
+        let app = launch()
+        let field = field(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        waitForFocus(field)
+        app.typeText("example.com")
+        pressGo(in: app)
+
+        XCTAssertTrue(examplePage(in: app).waitForExistence(timeout: 20))
+        let mark = app.descendants(matching: .any)["loadingMark"]
+        let gone = NSPredicate { _, _ in !mark.exists }
+        wait(for: [expectation(for: gone, evaluatedWith: nil)], timeout: 5)
+    }
+
     /// Editing the address of an open page keeps that page on screen until
     /// Go, and what is typed stays exactly as typed.
     func testEditingWhileAPageIsOpenKeepsThePageAndTheText() {

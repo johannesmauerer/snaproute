@@ -43,6 +43,17 @@ enum InputMode: Equatable {
     }
 }
 
+/// Whether a page is on its way, for the loading mark.
+enum PageLoad: Equatable {
+    /// Nothing is loading, or the new page has started to show.
+    case idle
+    /// Loading with nothing to show yet (a fresh address): the mark has the
+    /// whole screen.
+    case first
+    /// Loading while the previous page is still on screen (a link tap).
+    case next
+}
+
 struct RouteAction: Identifiable {
     let id: String
     let label: String
@@ -70,6 +81,11 @@ class URLRouter: ObservableObject {
     /// typed into it travels unencrypted. Set when a page commits, so a
     /// tracking link that forwards to https never shows the warning.
     @Published var pageIsInsecure = false
+
+    /// Drives the loading mark. Between Go and the first bytes of a page the
+    /// screen used to stay blank, for seconds on a slow connection, which
+    /// read as "nothing happens".
+    @Published var pageLoad: PageLoad = .idle
 
     weak var webView: WKWebView?
     /// A window the page opened (sign-in popups); shown until it closes.
@@ -220,11 +236,30 @@ class URLRouter: ObservableObject {
         inputText = url.absoluteString
         inputMode = .url(url)
         if previewURL != url {
-            previewURL = url
+            showPage(url)
             pageTitle = nil
             pageIsInsecure = false
         }
         actionResult = nil
+    }
+
+    /// Puts `url` on screen. With no page up yet the loading mark starts at
+    /// once, before the web view exists; otherwise the web view reports the
+    /// start itself (`pageStartedLoading`).
+    private func showPage(_ url: URL) {
+        if previewURL == nil { pageLoad = .first }
+        previewURL = url
+    }
+
+    /// The web view began to fetch a page. `showingPage` is false while it
+    /// has nothing on screen yet.
+    func pageStartedLoading(showingPage: Bool) {
+        pageLoad = showingPage ? .next : .first
+    }
+
+    /// The new page started to show, or the load ended without one.
+    func pageStoppedLoading() {
+        pageLoad = .idle
     }
 
     /// The web view moved to another address (a link tap, a redirect). The
@@ -255,7 +290,7 @@ class URLRouter: ObservableObject {
            let urlParam = components.queryItems?.first(where: { $0.name == "url" })?.value,
            let realURL = URL(string: urlParam) {
             inputText = realURL.absoluteString
-            previewURL = realURL
+            showPage(realURL)
             inputMode = .url(realURL)
             pageTitle = nil
             actionResult = nil
@@ -268,7 +303,7 @@ class URLRouter: ObservableObject {
             return
         }
         inputText = url.absoluteString
-        previewURL = url
+        showPage(url)
         inputMode = .url(url)
         pageTitle = nil
         actionResult = nil
@@ -351,6 +386,7 @@ class URLRouter: ObservableObject {
         previewURL = nil
         pageTitle = nil
         pageIsInsecure = false
+        pageLoad = .idle
         // Note: actionResult intentionally preserved — toast self-dismisses after 2.5s
     }
 
@@ -385,7 +421,7 @@ class URLRouter: ObservableObject {
         recordHistory(action: "search")
         let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
         guard let url = URL(string: "https://www.google.com/search?q=\(encoded)") else { return }
-        previewURL = url
+        showPage(url)
         inputMode = .url(url)
         inputText = url.absoluteString
         pageTitle = nil

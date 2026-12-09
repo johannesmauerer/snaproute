@@ -174,6 +174,10 @@ struct WebPreview: UIViewRepresentable {
     var onPopupClosed: ((WKWebView) -> Void)?
     /// Whether the page that just committed is plain http.
     var onSecurityChanged: ((Bool) -> Void)?
+    /// A page began to load; the flag says whether a page is on screen already.
+    var onLoadStarted: ((Bool) -> Void)?
+    /// The new page started to show, or the load ended without one.
+    var onLoadStopped: (() -> Void)?
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -184,6 +188,8 @@ struct WebPreview: UIViewRepresentable {
         webView.allowsBackForwardNavigationGestures = true
         context.coordinator.mainWebView = webView
         context.coordinator.requestedURL = url
+        context.coordinator.onLoadStarted = onLoadStarted
+        context.coordinator.onLoadStopped = onLoadStopped
         webView.load(URLRequest(url: url))
         onWebViewReady?(webView)
         return webView
@@ -199,6 +205,8 @@ struct WebPreview: UIViewRepresentable {
         context.coordinator.onPopupOpened = onPopupOpened
         context.coordinator.onPopupClosed = onPopupClosed
         context.coordinator.onSecurityChanged = onSecurityChanged
+        context.coordinator.onLoadStarted = onLoadStarted
+        context.coordinator.onLoadStopped = onLoadStopped
     }
 
     func makeCoordinator() -> Coordinator {
@@ -212,6 +220,10 @@ struct WebPreview: UIViewRepresentable {
         var onPopupOpened: ((WKWebView) -> Void)?
         var onPopupClosed: ((WKWebView) -> Void)?
         var onSecurityChanged: ((Bool) -> Void)?
+        var onLoadStarted: ((Bool) -> Void)?
+        var onLoadStopped: (() -> Void)?
+        /// True once this web view has put any page on screen.
+        private var hasShownPage = false
         var requestedURL: URL?
         /// The page itself; any other web view reaching this coordinator is a popup.
         weak var mainWebView: WKWebView?
@@ -247,6 +259,19 @@ struct WebPreview: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             WebLog.note("start \(webView.url?.absoluteString ?? "-")")
+            guard !isPopup(webView) else { return }
+            onLoadStarted?(hasShownPage)
+        }
+
+        /// A load that ended without a page (failed, or was replaced). When
+        /// another navigation took its place the web view is still loading,
+        /// and that one's own start and commit drive the mark.
+        private func loadEnded(in webView: WKWebView) {
+            guard !isPopup(webView) else { return }
+            DispatchQueue.main.async { [weak self, weak webView] in
+                guard let webView, !webView.isLoading else { return }
+                self?.onLoadStopped?()
+            }
         }
 
         // Commit, not start: redirects are over by now, so an http tracking
@@ -255,6 +280,9 @@ struct WebPreview: UIViewRepresentable {
             WebLog.note("commit \(webView.url?.absoluteString ?? "-")")
             guard !isPopup(webView) else { return }
             onSecurityChanged?(PageSecurity.isInsecure(webView.url))
+            // First content is arriving: the page takes over from the mark.
+            hasShownPage = true
+            onLoadStopped?()
         }
 
         /// iOS ends the process that runs the page when memory runs low, often
@@ -289,12 +317,16 @@ struct WebPreview: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             let nsError = error as NSError
             WebLog.note("fail \(nsError.domain) \(nsError.code) \(nsError.localizedDescription)")
+            loadEnded(in: webView)
         }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             let nsError = error as NSError
             WebLog.note("fail provisional \(nsError.domain) \(nsError.code) \(nsError.localizedDescription)")
             guard LoadFailure.showsErrorPage(for: error),
-                  let url = LoadFailure.failingURL(of: error) ?? webView.url else { return }
+                  let url = LoadFailure.failingURL(of: error) ?? webView.url else {
+                loadEnded(in: webView)
+                return
+            }
             // Loaded under the failing address, so Back returns to the page the
             // link was on and "Try again" and the Safari action use the address.
             webView.loadSimulatedRequest(URLRequest(url: url), responseHTML: LoadFailure.page(for: url, error: error))

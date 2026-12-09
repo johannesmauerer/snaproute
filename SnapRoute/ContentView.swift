@@ -85,9 +85,21 @@ struct ContentView: View {
                 router.closePopup(popup)
             }, onSecurityChanged: { insecure in
                 router.pageIsInsecure = insecure
+            }, onLoadStarted: { showingPage in
+                router.pageStartedLoading(showingPage: showingPage)
+            }, onLoadStopped: {
+                router.pageStoppedLoading()
             })
             .ignoresSafeArea(.keyboard)
             .ignoresSafeArea(.container)
+            .overlay {
+                if router.pageLoad != .idle {
+                    PageLoadingView(coversPage: router.pageLoad == .first)
+                        .ignoresSafeArea()
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: router.pageLoad)
         } else {
             Color(.systemBackground)
                 .ignoresSafeArea()

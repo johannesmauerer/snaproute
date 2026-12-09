@@ -36,3 +36,6 @@ AGENTS.md
 # Secrets
 .env
 .env.local
+
+# Python caches from scripts/
+__pycache__/

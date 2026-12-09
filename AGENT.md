@@ -98,6 +98,14 @@ One field for addresses, searches and notes, and it behaves like any browser's:
 - Emptying the field by hand keeps the page; the two X buttons (in the field, in the Duo side bar) put the page away.
 - Rules are unit-tested in `OmnibarTests`; `OmnibarUITests` types into the real app. The Android app follows the same rules (`Omnibar.kt`, `URLRouter.kt`).
 
+## Loading mark
+
+Between Go (or a link tap) and the first bytes of a page the screen used to stay blank, for seconds on a phone connection, which read as "nothing happens". Now the Emberleap mark sits in the centre of the screen until the page starts to show.
+- `SnapRoute/LoadingMark.swift`: the mark in one colour (the text colour: black on light, white on dark) with a band of light climbing it from the leaves to the flame tip every 1.9 s, then resting. Reduce Motion shows it evenly lit, without movement. Gray only, by request; do not add colour.
+- The image (`Assets.xcassets/LoadingMark`, template) is cut out of the app icon by `scripts/make_loading_mark.py`; its paper-cut layers survive as lighter and darker alpha. Rerun the script if the icon changes; it also writes the Android drawable.
+- `URLRouter.pageLoad`: `.first` (nothing on screen yet: the mark on an opaque background, because a blank WKWebView is white even in dark mode), `.next` (a link tap: the mark on a small disc over the old page, after 0.35 s so quick loads don't flash it), `.idle`. Set at once in `showPage` when there is no page yet, otherwise by the web view (`didStartProvisionalNavigation`); cleared on `didCommit`, not `didFinish`, so a slow ad-heavy page takes over as soon as it has something to show.
+- Android follows the same rules (`ui/LoadingMark.kt`, `PageLoad`). There `onPageFinished` fires early (a redirect's first hop, or with nothing on screen), so the mark is cleared by `onPageCommitVisible`, a main-frame error, or a finish at 100 % progress.
+
 ## Links, popups, page dialogs
 
 `SnapRoute/WebPreview.swift`. WKWebView drops anything it isn't given a delegate for, which used to make links "do nothing":
